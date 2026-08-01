@@ -1,0 +1,62 @@
+import shutil
+
+import pytest
+
+from worker.comparator import outputs_match
+from worker.judge import TestCaseData as Case
+from worker.judge import judge_cpp
+from worker.runner import CompilationError, compile_cpp, prepare_workspace, run_binary
+from worker.verdict import Verdict
+
+requires_gpp = pytest.mark.skipif(shutil.which("g++") is None, reason="g++ not installed")
+
+HELLO = '#include <iostream>\nint main() { std::cout << "Hello World" << std::endl; }\n'
+ECHO_SUM = (
+    "#include <iostream>\n" "int main() { long a, b; std::cin >> a >> b; std::cout << a + b; }\n"
+)
+
+
+@requires_gpp
+def test_compile_valid_source_produces_binary():
+    workdir = prepare_workspace(HELLO)
+    binary = compile_cpp(workdir / "main.cpp", workdir / "main")
+    assert binary.exists()
+
+
+@requires_gpp
+def test_compile_invalid_source_raises_with_stderr():
+    workdir = prepare_workspace("int main() { return 0 }")
+    with pytest.raises(CompilationError) as exc:
+        compile_cpp(workdir / "main.cpp", workdir / "main")
+    assert "error" in exc.value.message
+
+
+@requires_gpp
+def test_run_binary_feeds_stdin():
+    workdir = prepare_workspace(ECHO_SUM)
+    binary = compile_cpp(workdir / "main.cpp", workdir / "main")
+    result = run_binary(binary, "2 3", timeout_ms=1000)
+    assert result.exit_code == 0
+    assert result.stdout == "5"
+
+
+@requires_gpp
+def test_judge_accepts_correct_solution():
+    report = judge_cpp(ECHO_SUM, [Case("1 2", "3"), Case("10 5", "15")], 1000)
+    assert report.verdict == Verdict.ACCEPTED
+    assert report.case_verdicts == [Verdict.ACCEPTED, Verdict.ACCEPTED]
+
+
+@requires_gpp
+def test_judge_reports_compilation_error():
+    report = judge_cpp("not c++", [Case("", "")], 1000)
+    assert report.verdict == Verdict.COMPILATION_ERROR
+    assert report.compiler_message
+
+
+def test_outputs_match_ignores_trailing_whitespace():
+    assert outputs_match("10 \n", "10")
+
+
+def test_outputs_match_detects_wrong_answer():
+    assert not outputs_match("9", "10")
