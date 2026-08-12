@@ -60,3 +60,8 @@ def test_outputs_match_ignores_trailing_whitespace():
 
 def test_outputs_match_detects_wrong_answer():
     assert not outputs_match("9", "10")
+
+
+def test_outputs_match_normalizes_expected_output():
+    assert outputs_match("10", "10\n")
+    assert outputs_match("1 2\n3\n", "1 2  \n3\n\n")
