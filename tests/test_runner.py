@@ -65,3 +65,10 @@ def test_outputs_match_detects_wrong_answer():
 def test_outputs_match_normalizes_expected_output():
     assert outputs_match("10", "10\n")
     assert outputs_match("1 2\n3\n", "1 2  \n3\n\n")
+
+
+@requires_gpp
+def test_infinite_loop_is_time_limit_exceeded():
+    source = "int main() { volatile int x = 0; while (true) { x++; } }"
+    report = judge_cpp(source, [Case("", "")], time_limit_ms=300)
+    assert report.verdict == Verdict.TIME_LIMIT_EXCEEDED

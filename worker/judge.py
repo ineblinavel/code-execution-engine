@@ -23,10 +23,11 @@ class JudgeReport:
 
 
 def classify(result: ExecutionResult, expected_output: str) -> Verdict:
-    if result.exit_code != 0:
-        return Verdict.RUNTIME_ERROR
+    # A killed process also has a non-zero exit code, so timeouts must be checked first.
     if result.timed_out:
         return Verdict.TIME_LIMIT_EXCEEDED
+    if result.exit_code != 0:
+        return Verdict.RUNTIME_ERROR
     if outputs_match(result.stdout, expected_output):
         return Verdict.ACCEPTED
     return Verdict.WRONG_ANSWER
