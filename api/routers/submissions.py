@@ -7,6 +7,7 @@ from api.config import Settings, get_settings
 from api.database import get_session
 from api.models import Submission
 from api.schemas import SubmissionCreate, SubmissionCreated, SubmissionRead
+from worker.tasks import judge_submission
 
 router = APIRouter(prefix="/submissions", tags=["submissions"])
 
@@ -27,6 +28,8 @@ def create_submission(
     session.add(submission)
     session.commit()
     session.refresh(submission)
+
+    judge_submission.delay(str(submission.id))
     return submission
 
 
