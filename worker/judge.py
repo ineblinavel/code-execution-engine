@@ -1,6 +1,8 @@
 """High level judging pipeline: compile once, run against every test case."""
 
+import shutil
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Sequence
 
 from worker.comparator import outputs_match
@@ -35,6 +37,13 @@ def classify(result: ExecutionResult, expected_output: str) -> Verdict:
 
 def judge_cpp(source_code: str, test_cases: Sequence[TestCaseData], time_limit_ms: int):
     workdir = prepare_workspace(source_code)
+    try:
+        return _judge_in(workdir, test_cases, time_limit_ms)
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
+def _judge_in(workdir: Path, test_cases: Sequence[TestCaseData], time_limit_ms: int) -> JudgeReport:
     binary = workdir / "main"
 
     try:
