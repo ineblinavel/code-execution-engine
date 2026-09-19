@@ -1,0 +1,35 @@
+# ---- Stage 1: build nsjail from source -------------------------------------
+FROM debian:bookworm-slim AS nsjail-builder
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        autoconf bison flex gcc g++ git libprotobuf-dev libnl-route-3-dev \
+        libtool make pkg-config protobuf-compiler ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+ARG NSJAIL_VERSION=3.4
+RUN git clone --depth 1 --branch ${NSJAIL_VERSION} https://github.com/google/nsjail.git /nsjail \
+    && make -C /nsjail -j"$(nproc)"
+
+# ---- Stage 2: runtime image -------------------------------------------------
+FROM python:3.11-slim-bookworm
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        g++ libprotobuf32 libnl-route-3-200 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=nsjail-builder /nsjail/nsjail /usr/bin/nsjail
+
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY api ./api
+COPY worker ./worker
+
+RUN useradd --create-home --uid 1001 sandbox_user
+USER sandbox_user
+
+CMD ["celery", "-A", "worker.celery_app", "worker", "--loglevel=info"]
