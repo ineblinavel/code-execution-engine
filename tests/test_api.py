@@ -60,3 +60,13 @@ def test_submission_rejects_unsupported_language(client, enqueued):
 
     assert response.status_code == 422
     assert enqueued == []
+
+
+def test_submission_to_unknown_problem_returns_404(client, enqueued):
+    response = client.post(
+        "/submissions",
+        json={"problem_id": str(uuid.uuid4()), "language": "cpp", "source_code": "int main(){}"},
+    )
+
+    assert response.status_code == 404
+    assert enqueued == []
