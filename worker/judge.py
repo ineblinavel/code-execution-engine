@@ -35,15 +35,25 @@ def classify(result: ExecutionResult, expected_output: str) -> Verdict:
     return Verdict.WRONG_ANSWER
 
 
-def judge_cpp(source_code: str, test_cases: Sequence[TestCaseData], time_limit_ms: int):
+def judge_cpp(
+    source_code: str,
+    test_cases: Sequence[TestCaseData],
+    time_limit_ms: int,
+    memory_limit_mb: int = 64,
+) -> JudgeReport:
     workdir = prepare_workspace(source_code)
     try:
-        return _judge_in(workdir, test_cases, time_limit_ms)
+        return _judge_in(workdir, test_cases, time_limit_ms, memory_limit_mb)
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
 
 
-def _judge_in(workdir: Path, test_cases: Sequence[TestCaseData], time_limit_ms: int) -> JudgeReport:
+def _judge_in(
+    workdir: Path,
+    test_cases: Sequence[TestCaseData],
+    time_limit_ms: int,
+    memory_limit_mb: int,
+) -> JudgeReport:
     binary = workdir / "main"
 
     try:
@@ -53,7 +63,7 @@ def _judge_in(workdir: Path, test_cases: Sequence[TestCaseData], time_limit_ms: 
 
     report = JudgeReport(verdict=Verdict.ACCEPTED)
     for case in test_cases:
-        result = run_binary(binary, case.input, time_limit_ms)
+        result = run_binary(binary, case.input, time_limit_ms, memory_limit_mb)
         verdict = classify(result, case.expected_output)
         report.case_verdicts.append(verdict)
         report.max_time_ms = max(report.max_time_ms, result.time_ms)

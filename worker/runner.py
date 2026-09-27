@@ -5,6 +5,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from worker.sandbox_command import build_command
 from worker.verdict import ExecutionResult
 
 COMPILE_TIMEOUT_S = 10
@@ -38,11 +39,13 @@ def compile_cpp(source_file: Path, output_bin: Path) -> Path:
     return output_bin
 
 
-def run_binary(bin_path: Path, input_data: str, timeout_ms: int) -> ExecutionResult:
+def run_binary(
+    bin_path: Path, input_data: str, timeout_ms: int, memory_limit_mb: int = 64
+) -> ExecutionResult:
     """Run a binary feeding ``input_data`` to stdin, enforcing a wall-clock limit."""
     start = time.perf_counter()
     proc = subprocess.Popen(
-        [str(bin_path)],
+        build_command(bin_path, timeout_ms, memory_limit_mb),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

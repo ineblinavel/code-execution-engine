@@ -24,6 +24,7 @@ def judge_submission(submission_id: str) -> str:
             submission.source_code,
             [TestCaseData(c.input, c.expected_output) for c in cases],
             problem.time_limit_ms,
+            problem.memory_limit_mb,
         )
 
         submission.status = report.verdict.value

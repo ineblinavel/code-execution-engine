@@ -72,3 +72,22 @@ def test_infinite_loop_is_time_limit_exceeded():
     source = "int main() { volatile int x = 0; while (true) { x++; } }"
     report = judge_cpp(source, [Case("", "")], time_limit_ms=300)
     assert report.verdict == Verdict.TIME_LIMIT_EXCEEDED
+
+
+def test_build_command_without_sandbox_runs_binary_directly(monkeypatch, tmp_path):
+    from worker.sandbox_command import build_command
+
+    monkeypatch.setenv("SANDBOX_ENABLED", "false")
+    assert build_command(tmp_path / "main", 1000, 64) == [str(tmp_path / "main")]
+
+
+def test_build_command_with_sandbox_wraps_in_nsjail(monkeypatch, tmp_path):
+    from worker.sandbox_command import build_command
+
+    monkeypatch.setenv("SANDBOX_ENABLED", "true")
+    cmd = build_command(tmp_path / "main", 1500, 128)
+
+    assert "--config" in cmd
+    assert cmd[cmd.index("--time_limit") + 1] == "2"
+    assert cmd[cmd.index("--cgroup_mem_max") + 1] == str(128 * 1024 * 1024)
+    assert cmd[-1] == "/box/main"
