@@ -91,3 +91,12 @@ def test_build_command_with_sandbox_wraps_in_nsjail(monkeypatch, tmp_path):
     assert cmd[cmd.index("--time_limit") + 1] == "2"
     assert cmd[cmd.index("--cgroup_mem_max") + 1] == str(128 * 1024 * 1024)
     assert cmd[-1] == "/box/main"
+
+
+def test_classify_sigkill_without_timeout_is_memory_limit_exceeded():
+    from worker.judge import classify
+    from worker.verdict import ExecutionResult
+
+    assert classify(ExecutionResult(137, "", "", 10), "") == Verdict.MEMORY_LIMIT_EXCEEDED
+    assert classify(ExecutionResult(-9, "", "", 10), "") == Verdict.MEMORY_LIMIT_EXCEEDED
+    assert classify(ExecutionResult(1, "", "", 10), "") == Verdict.RUNTIME_ERROR

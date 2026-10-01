@@ -1,6 +1,7 @@
 """High level judging pipeline: compile once, run against every test case."""
 
 import shutil
+import signal
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Sequence
@@ -8,6 +9,9 @@ from typing import Sequence
 from worker.comparator import outputs_match
 from worker.runner import CompilationError, compile_cpp, prepare_workspace, run_binary
 from worker.verdict import ExecutionResult, Verdict
+
+# nsjail reports a child killed by a signal as 128 + signum; plain Popen as -signum.
+_SIGKILL_EXIT_CODES = {-signal.SIGKILL, 128 + signal.SIGKILL}
 
 
 @dataclass(frozen=True)
@@ -28,6 +32,9 @@ def classify(result: ExecutionResult, expected_output: str) -> Verdict:
     # A killed process also has a non-zero exit code, so timeouts must be checked first.
     if result.timed_out:
         return Verdict.TIME_LIMIT_EXCEEDED
+    if result.exit_code in _SIGKILL_EXIT_CODES:
+        # Outside of a timeout, SIGKILL comes from the cgroup OOM killer.
+        return Verdict.MEMORY_LIMIT_EXCEEDED
     if result.exit_code != 0:
         return Verdict.RUNTIME_ERROR
     if outputs_match(result.stdout, expected_output):
