@@ -7,7 +7,8 @@ from pathlib import Path
 from typing import Sequence
 
 from worker.comparator import outputs_match
-from worker.runner import CompilationError, compile_cpp, prepare_workspace, run_binary
+from worker.languages import Language, get_language
+from worker.runner import CompilationError, compile_source, prepare_workspace, run_binary
 from worker.verdict import ExecutionResult, Verdict
 
 # nsjail reports a child killed by a signal as 128 + signum; plain Popen as -signum.
@@ -52,16 +53,14 @@ def judge_cpp(
 
 
 def judge(
-    language: str,
+    language_name: str,
     source_code: str,
     test_cases: Sequence[TestCaseData],
     time_limit_ms: int,
     memory_limit_mb: int = 64,
 ) -> JudgeReport:
-    if language == "python":
-        workdir = prepare_workspace(source_code, filename="main.py")
-    else:
-        workdir = prepare_workspace(source_code)
+    language = get_language(language_name)
+    workdir = prepare_workspace(source_code, filename=language.source_file)
     try:
         return _judge_in(language, workdir, test_cases, time_limit_ms, memory_limit_mb)
     finally:
@@ -69,26 +68,22 @@ def judge(
 
 
 def _judge_in(
-    language: str,
+    language: Language,
     workdir: Path,
     test_cases: Sequence[TestCaseData],
     time_limit_ms: int,
     memory_limit_mb: int,
 ) -> JudgeReport:
-    interpreter = None
-    if language == "python":
-        program = workdir / "main.py"
-        interpreter = "python3"
-    else:
-        program = workdir / "main"
-        try:
-            compile_cpp(workdir / "main.cpp", program)
-        except CompilationError as exc:
-            return JudgeReport(verdict=Verdict.COMPILATION_ERROR, compiler_message=exc.message)
+    try:
+        program = compile_source(language, workdir)
+    except CompilationError as exc:
+        return JudgeReport(verdict=Verdict.COMPILATION_ERROR, compiler_message=exc.message)
 
     report = JudgeReport(verdict=Verdict.ACCEPTED)
     for case in test_cases:
-        result = run_binary(program, case.input, time_limit_ms, memory_limit_mb, interpreter)
+        result = run_binary(
+            program, case.input, time_limit_ms, memory_limit_mb, language.interpreter
+        )
         verdict = classify(result, case.expected_output)
         report.case_verdicts.append(verdict)
         report.max_time_ms = max(report.max_time_ms, result.time_ms)

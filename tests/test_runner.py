@@ -5,9 +5,11 @@ import pytest
 from worker.comparator import outputs_match
 from worker.judge import TestCaseData as Case
 from worker.judge import judge_cpp
-from worker.runner import CompilationError, compile_cpp, prepare_workspace, run_binary
+from worker.languages import get_language
+from worker.runner import CompilationError, compile_source, prepare_workspace, run_binary
 from worker.verdict import Verdict
 
+CPP = get_language("cpp")
 requires_gpp = pytest.mark.skipif(shutil.which("g++") is None, reason="g++ not installed")
 
 HELLO = '#include <iostream>\nint main() { std::cout << "Hello World" << std::endl; }\n'
@@ -19,7 +21,7 @@ ECHO_SUM = (
 @requires_gpp
 def test_compile_valid_source_produces_binary():
     workdir = prepare_workspace(HELLO)
-    binary = compile_cpp(workdir / "main.cpp", workdir / "main")
+    binary = compile_source(CPP, workdir)
     assert binary.exists()
 
 
@@ -27,14 +29,14 @@ def test_compile_valid_source_produces_binary():
 def test_compile_invalid_source_raises_with_stderr():
     workdir = prepare_workspace("int main() { return 0 }")
     with pytest.raises(CompilationError) as exc:
-        compile_cpp(workdir / "main.cpp", workdir / "main")
+        compile_source(CPP, workdir)
     assert "error" in exc.value.message
 
 
 @requires_gpp
 def test_run_binary_feeds_stdin():
     workdir = prepare_workspace(ECHO_SUM)
-    binary = compile_cpp(workdir / "main.cpp", workdir / "main")
+    binary = compile_source(CPP, workdir)
     result = run_binary(binary, "2 3", timeout_ms=1000)
     assert result.exit_code == 0
     assert result.stdout == "5"

@@ -5,6 +5,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from worker.languages import Language
 from worker.sandbox_command import build_command
 from worker.verdict import ExecutionResult
 
@@ -26,17 +27,22 @@ def prepare_workspace(source_code: str, filename: str = "main.cpp") -> Path:
     return workdir
 
 
-def compile_cpp(source_file: Path, output_bin: Path) -> Path:
-    cmd = ["g++", "-O2", "-std=c++17", str(source_file), "-o", str(output_bin)]
+def compile_source(language: Language, workdir: Path) -> Path:
+    """Compile the workspace source if needed and return the program to execute."""
+    program = workdir / language.program_file
+    if not language.is_compiled:
+        return program
+
     result = subprocess.run(
-        cmd,
+        list(language.compile_argv),
+        cwd=workdir,
         capture_output=True,
         text=True,
         timeout=COMPILE_TIMEOUT_S,
     )
     if result.returncode != 0:
         raise CompilationError(result.stderr)
-    return output_bin
+    return program
 
 
 def run_binary(
