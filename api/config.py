@@ -10,7 +10,7 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg2://judge_user:judge_password@localhost:5432/judge_db"
     redis_url: str = "redis://localhost:6379/0"
-    supported_languages: tuple[str, ...] = ("cpp",)
+    supported_languages: tuple[str, ...] = ("cpp", "python")
 
 
 @lru_cache

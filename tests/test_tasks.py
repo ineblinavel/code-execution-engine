@@ -18,7 +18,7 @@ def test_task_stores_verdict(monkeypatch, session):
     submission = _seed(session)
     monkeypatch.setattr(tasks, "engine", session.get_bind())
     monkeypatch.setattr(
-        tasks, "judge_cpp", lambda *a, **k: JudgeReport(Verdict.ACCEPTED, max_time_ms=12)
+        tasks, "judge", lambda *a, **k: JudgeReport(Verdict.ACCEPTED, max_time_ms=12)
     )
 
     assert tasks.judge_submission(str(submission.id)) == "AC"
@@ -33,7 +33,7 @@ def test_task_marks_internal_error_when_judging_crashes(monkeypatch, session):
     def boom(*args, **kwargs):
         raise OSError("disk full")
 
-    monkeypatch.setattr(tasks, "judge_cpp", boom)
+    monkeypatch.setattr(tasks, "judge", boom)
 
     assert tasks.judge_submission(str(submission.id)) == "IE"
     session.refresh(submission)

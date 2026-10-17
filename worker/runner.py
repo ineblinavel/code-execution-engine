@@ -40,12 +40,16 @@ def compile_cpp(source_file: Path, output_bin: Path) -> Path:
 
 
 def run_binary(
-    bin_path: Path, input_data: str, timeout_ms: int, memory_limit_mb: int = 64
+    bin_path: Path,
+    input_data: str,
+    timeout_ms: int,
+    memory_limit_mb: int = 64,
+    interpreter: str | None = None,
 ) -> ExecutionResult:
     """Run a binary feeding ``input_data`` to stdin, enforcing a wall-clock limit."""
     start = time.perf_counter()
     proc = subprocess.Popen(
-        build_command(bin_path, timeout_ms, memory_limit_mb),
+        build_command(bin_path, timeout_ms, memory_limit_mb, interpreter),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

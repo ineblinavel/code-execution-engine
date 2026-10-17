@@ -48,29 +48,47 @@ def judge_cpp(
     time_limit_ms: int,
     memory_limit_mb: int = 64,
 ) -> JudgeReport:
-    workdir = prepare_workspace(source_code)
+    return judge("cpp", source_code, test_cases, time_limit_ms, memory_limit_mb)
+
+
+def judge(
+    language: str,
+    source_code: str,
+    test_cases: Sequence[TestCaseData],
+    time_limit_ms: int,
+    memory_limit_mb: int = 64,
+) -> JudgeReport:
+    if language == "python":
+        workdir = prepare_workspace(source_code, filename="main.py")
+    else:
+        workdir = prepare_workspace(source_code)
     try:
-        return _judge_in(workdir, test_cases, time_limit_ms, memory_limit_mb)
+        return _judge_in(language, workdir, test_cases, time_limit_ms, memory_limit_mb)
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
 
 
 def _judge_in(
+    language: str,
     workdir: Path,
     test_cases: Sequence[TestCaseData],
     time_limit_ms: int,
     memory_limit_mb: int,
 ) -> JudgeReport:
-    binary = workdir / "main"
-
-    try:
-        compile_cpp(workdir / "main.cpp", binary)
-    except CompilationError as exc:
-        return JudgeReport(verdict=Verdict.COMPILATION_ERROR, compiler_message=exc.message)
+    interpreter = None
+    if language == "python":
+        program = workdir / "main.py"
+        interpreter = "python3"
+    else:
+        program = workdir / "main"
+        try:
+            compile_cpp(workdir / "main.cpp", program)
+        except CompilationError as exc:
+            return JudgeReport(verdict=Verdict.COMPILATION_ERROR, compiler_message=exc.message)
 
     report = JudgeReport(verdict=Verdict.ACCEPTED)
     for case in test_cases:
-        result = run_binary(binary, case.input, time_limit_ms, memory_limit_mb)
+        result = run_binary(program, case.input, time_limit_ms, memory_limit_mb, interpreter)
         verdict = classify(result, case.expected_output)
         report.case_verdicts.append(verdict)
         report.max_time_ms = max(report.max_time_ms, result.time_ms)

@@ -8,7 +8,7 @@ from sqlmodel import Session, select
 from api.database import engine
 from api.models import Problem, Submission, TestCase
 from worker.celery_app import celery_app
-from worker.judge import TestCaseData, judge_cpp
+from worker.judge import TestCaseData, judge
 from worker.verdict import Verdict
 
 logger = logging.getLogger(__name__)
@@ -38,7 +38,8 @@ def _judge(session: Session, submission: Submission) -> None:
     problem = session.get(Problem, submission.problem_id)
     cases = session.exec(select(TestCase).where(TestCase.problem_id == problem.id)).all()
 
-    report = judge_cpp(
+    report = judge(
+        submission.language,
         submission.source_code,
         [TestCaseData(c.input, c.expected_output) for c in cases],
         problem.time_limit_ms,

@@ -12,10 +12,13 @@ def sandbox_enabled() -> bool:
     return os.getenv("SANDBOX_ENABLED", "false").lower() in {"1", "true", "yes"}
 
 
-def build_command(bin_path: Path, time_limit_ms: int, memory_limit_mb: int) -> list[str]:
+def build_command(
+    bin_path: Path, time_limit_ms: int, memory_limit_mb: int, interpreter: str | None = None
+) -> list[str]:
     """Return the argv used to execute ``bin_path``, sandboxed when enabled."""
+    prefix = [interpreter] if interpreter else []
     if not sandbox_enabled():
-        return [str(bin_path)]
+        return prefix + [str(bin_path)]
 
     # nsjail only accepts whole seconds; the precise limit is enforced by the runner.
     time_limit_s = max(1, math.ceil(time_limit_ms / 1000))
@@ -31,5 +34,6 @@ def build_command(bin_path: Path, time_limit_ms: int, memory_limit_mb: int) -> l
         f"{bin_path.parent}:/box",
         "--quiet",
         "--",
+        *prefix,
         f"/box/{bin_path.name}",
     ]

@@ -100,3 +100,18 @@ def test_classify_sigkill_without_timeout_is_memory_limit_exceeded():
     assert classify(ExecutionResult(137, "", "", 10), "") == Verdict.MEMORY_LIMIT_EXCEEDED
     assert classify(ExecutionResult(-9, "", "", 10), "") == Verdict.MEMORY_LIMIT_EXCEEDED
     assert classify(ExecutionResult(1, "", "", 10), "") == Verdict.RUNTIME_ERROR
+
+
+def test_judge_python_solution():
+    from worker.judge import judge
+
+    source = "a, b = map(int, input().split())\nprint(a + b)\n"
+    report = judge("python", source, [Case("1 2", "3"), Case("4 5", "9")], 2000)
+    assert report.verdict == Verdict.ACCEPTED
+
+
+def test_judge_python_exception_is_runtime_error():
+    from worker.judge import judge
+
+    report = judge("python", "raise SystemExit(3)", [Case("", "")], 2000)
+    assert report.verdict == Verdict.RUNTIME_ERROR
