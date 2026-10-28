@@ -117,3 +117,8 @@ def test_judge_python_exception_is_runtime_error():
 
     report = judge("python", "raise SystemExit(3)", [Case("", "")], 2000)
     assert report.verdict == Verdict.RUNTIME_ERROR
+
+
+def test_outputs_match_keeps_blank_lines_in_the_middle():
+    assert not outputs_match("a\nb\n", "a\n\nb\n")
+    assert outputs_match("a\n\nb\n\n\n", "a\n\nb")
