@@ -42,6 +42,14 @@ class SubmissionCreated(BaseModel):
     status: str
 
 
+class SubmissionResultRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    position: int
+    verdict: str
+    time_ms: int
+
+
 class SubmissionRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -53,3 +61,4 @@ class SubmissionRead(BaseModel):
     memory_used_kb: int | None
     compiler_message: str | None
     submitted_at: datetime
+    results: list[SubmissionResultRead] = []

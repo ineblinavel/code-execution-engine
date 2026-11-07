@@ -21,12 +21,22 @@ class TestCaseData:
     expected_output: str
 
 
+@dataclass(frozen=True)
+class CaseResult:
+    verdict: Verdict
+    time_ms: int
+
+
 @dataclass
 class JudgeReport:
     verdict: Verdict
     max_time_ms: int = 0
     compiler_message: str | None = None
-    case_verdicts: list[Verdict] = field(default_factory=list)
+    case_results: list[CaseResult] = field(default_factory=list)
+
+    @property
+    def case_verdicts(self) -> list[Verdict]:
+        return [case.verdict for case in self.case_results]
 
 
 def classify(result: ExecutionResult, expected_output: str) -> Verdict:
@@ -85,7 +95,7 @@ def _judge_in(
             program, case.input, time_limit_ms, memory_limit_mb, language.interpreter
         )
         verdict = classify(result, case.expected_output)
-        report.case_verdicts.append(verdict)
+        report.case_results.append(CaseResult(verdict, result.time_ms))
         report.max_time_ms = max(report.max_time_ms, result.time_ms)
         if verdict != Verdict.ACCEPTED:
             report.verdict = verdict

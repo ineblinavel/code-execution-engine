@@ -6,7 +6,7 @@ import uuid
 from sqlmodel import Session, select
 
 from api.database import engine
-from api.models import Problem, Submission, TestCase
+from api.models import Problem, Submission, SubmissionResult, TestCase
 from worker.celery_app import celery_app
 from worker.judge import TestCaseData, judge
 from worker.verdict import Verdict
@@ -49,3 +49,7 @@ def _judge(session: Session, submission: Submission) -> None:
     submission.status = report.verdict.value
     submission.execution_time_ms = report.max_time_ms
     submission.compiler_message = report.compiler_message
+    submission.results = [
+        SubmissionResult(position=i, verdict=case.verdict.value, time_ms=case.time_ms)
+        for i, case in enumerate(report.case_results)
+    ]

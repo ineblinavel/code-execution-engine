@@ -58,3 +58,21 @@ class Submission(SQLModel, table=True):
 
     user: User | None = Relationship(back_populates="submissions")
     problem: Problem = Relationship(back_populates="submissions")
+    results: list["SubmissionResult"] = Relationship(
+        back_populates="submission",
+        sa_relationship_kwargs={"order_by": "SubmissionResult.position"},
+    )
+
+
+class SubmissionResult(SQLModel, table=True):
+    """Outcome of a submission on a single test case."""
+
+    __tablename__ = "submission_result"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    submission_id: uuid.UUID = Field(foreign_key="submission.id", index=True)
+    position: int
+    verdict: str = Field(max_length=10)
+    time_ms: int
+
+    submission: Submission = Relationship(back_populates="results")

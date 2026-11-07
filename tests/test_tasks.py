@@ -1,7 +1,7 @@
 from api.models import Problem, Submission
 from api.models import TestCase as CaseModel
 from worker import tasks
-from worker.judge import JudgeReport
+from worker.judge import CaseResult, JudgeReport
 from worker.verdict import Verdict
 
 
@@ -17,13 +17,15 @@ def _seed(session) -> Submission:
 def test_task_stores_verdict(monkeypatch, session):
     submission = _seed(session)
     monkeypatch.setattr(tasks, "engine", session.get_bind())
-    monkeypatch.setattr(
-        tasks, "judge", lambda *a, **k: JudgeReport(Verdict.ACCEPTED, max_time_ms=12)
+    report = JudgeReport(
+        Verdict.ACCEPTED, max_time_ms=12, case_results=[CaseResult(Verdict.ACCEPTED, 12)]
     )
+    monkeypatch.setattr(tasks, "judge", lambda *a, **k: report)
 
     assert tasks.judge_submission(str(submission.id)) == "AC"
     session.refresh(submission)
     assert submission.execution_time_ms == 12
+    assert [(r.position, r.verdict, r.time_ms) for r in submission.results] == [(0, "AC", 12)]
 
 
 def test_task_marks_internal_error_when_judging_crashes(monkeypatch, session):
