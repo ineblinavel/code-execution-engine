@@ -122,3 +122,42 @@ def test_judge_python_exception_is_runtime_error():
 def test_outputs_match_keeps_blank_lines_in_the_middle():
     assert not outputs_match("a\nb\n", "a\n\nb\n")
     assert outputs_match("a\n\nb\n\n\n", "a\n\nb")
+
+
+@requires_gpp
+def test_segfault_is_runtime_error():
+    source = "int main() { int *p = nullptr; *p = 1; return 0; }"
+    report = judge_cpp(source, [Case("", "")], time_limit_ms=1000)
+    assert report.verdict == Verdict.RUNTIME_ERROR
+
+
+@requires_gpp
+def test_judge_stops_at_first_failing_case():
+    report = judge_cpp(ECHO_SUM, [Case("1 1", "2"), Case("1 1", "3"), Case("2 2", "4")], 1000)
+    assert report.verdict == Verdict.WRONG_ANSWER
+    assert report.case_verdicts == [Verdict.ACCEPTED, Verdict.WRONG_ANSWER]
+
+
+def test_timeout_reports_the_limit_as_execution_time():
+    from worker.judge import judge
+
+    report = judge("python", "while True:\n    pass\n", [Case("", "")], time_limit_ms=200)
+    assert report.verdict == Verdict.TIME_LIMIT_EXCEEDED
+    assert report.max_time_ms == 200
+
+
+def test_workspace_is_removed_after_judging(monkeypatch):
+    from worker import judge as judge_module
+
+    created = []
+    original = judge_module.prepare_workspace
+
+    def tracking_prepare(*args, **kwargs):
+        workdir = original(*args, **kwargs)
+        created.append(workdir)
+        return workdir
+
+    monkeypatch.setattr(judge_module, "prepare_workspace", tracking_prepare)
+    judge_module.judge("python", "print(1)", [Case("", "1")], 1000)
+
+    assert created and not created[0].exists()
