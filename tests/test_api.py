@@ -70,3 +70,10 @@ def test_submission_to_unknown_problem_returns_404(client, enqueued):
 
     assert response.status_code == 404
     assert enqueued == []
+
+
+def test_health_reports_database_ok(client):
+    response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "database": "ok"}
