@@ -4,6 +4,56 @@ Este documento atua como o **Software Requirements Specification (SRS)** e o **M
 
 ---
 
+## Como executar
+
+### Pré-requisitos
+* Docker e Docker Compose
+* Python 3.11+ e `g++` (apenas para rodar os testes localmente)
+
+### Subindo o ambiente completo
+```bash
+docker compose up --build
+```
+A API fica disponível em `http://localhost:8000` (Swagger em `/docs`). As migrações do Alembic
+rodam automaticamente na inicialização do container da API.
+
+### Exemplo de uso
+```bash
+# 1. Cria um problema com casos de teste
+curl -X POST localhost:8000/problems -H 'Content-Type: application/json' -d '{
+  "title": "A + B", "description": "Some dois inteiros", "time_limit_ms": 1000,
+  "test_cases": [{"input": "1 2", "expected_output": "3"}]
+}'
+
+# 2. Envia uma solução (cpp ou python)
+curl -X POST localhost:8000/submissions -H 'Content-Type: application/json' -d '{
+  "problem_id": "<id>", "language": "python",
+  "source_code": "a, b = map(int, input().split())\nprint(a + b)"
+}'
+
+# 3. Consulta o veredito
+curl localhost:8000/submissions/<submission_id>
+```
+
+Vereditos possíveis: `PENDING`, `AC`, `WA`, `CE`, `RE`, `TLE`, `MLE` e `IE`.
+
+### Variáveis de ambiente
+| Variável | Padrão | Descrição |
+|----------|--------|-----------|
+| `DATABASE_URL` | `postgresql+psycopg2://judge_user:...@localhost:5432/judge_db` | Conexão com o PostgreSQL |
+| `REDIS_URL` | `redis://localhost:6379/0` | Broker/backend do Celery |
+| `SANDBOX_ENABLED` | `false` | Executa os binários dentro do `nsjail` |
+| `NSJAIL_CONFIG` | `worker/sandbox/nsjail.cfg` | Arquivo de configuração do `nsjail` |
+
+### Desenvolvimento local
+```bash
+pip install -r requirements-dev.txt
+pre-commit install
+pytest
+```
+
+---
+
 ## 1. Visão Geral do Sistema e Fluxo de Julgamento
 
 O sistema é um microserviço back-end robusto projetado para compilar e rodar códigos-fontes submetidos por usuários de forma assíncrona, segura e isolada. 
