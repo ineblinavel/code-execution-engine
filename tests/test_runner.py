@@ -161,3 +161,26 @@ def test_workspace_is_removed_after_judging(monkeypatch):
     judge_module.judge("python", "print(1)", [Case("", "1")], 1000)
 
     assert created and not created[0].exists()
+
+
+def test_classify_seccomp_kill_is_runtime_error():
+    from worker.judge import classify
+    from worker.verdict import ExecutionResult
+
+    # SIGSYS (31) from the seccomp filter, as reported by nsjail and by Popen.
+    assert classify(ExecutionResult(128 + 31, "", "", 5), "") == Verdict.RUNTIME_ERROR
+    assert classify(ExecutionResult(-31, "", "", 5), "") == Verdict.RUNTIME_ERROR
+
+
+def test_build_command_with_sandbox_uses_absolute_interpreter(monkeypatch, tmp_path):
+    import os
+
+    from worker.sandbox_command import build_command
+
+    monkeypatch.setenv("SANDBOX_ENABLED", "true")
+    cmd = build_command(tmp_path / "main.py", 1000, 64, interpreter="python3")
+
+    interpreter = cmd[cmd.index("--") + 1]
+    assert os.path.isabs(interpreter)
+    assert not os.path.islink(interpreter)
+    assert cmd[-1] == "/box/main.py"
