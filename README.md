@@ -1,8 +1,54 @@
-# Especificação e Manual de Engenharia: Motor de Execução Segura (Online Judge API)
+# ⚙️ Code Execution Engine
 
-Este documento atua como o **Software Requirements Specification (SRS)** e o **Manual de Engenharia** para a criação de um motor de execução assíncrona de códigos em sandbox (Estilo Online Judge). Ele detalha a arquitetura, a stack tecnológica, metodologias ágeis de gestão e o plano de ação passo a passo para o desenvolvimento.
+[![CI](https://github.com/ineblinavel/code-execution-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/ineblinavel/code-execution-engine/actions/workflows/ci.yml)
 
----
+Motor de execução de código no estilo juiz online. Recebe código-fonte em **C++** ou **Python**, compila e executa contra os casos de teste de um problema dentro de um sandbox **nsjail** e devolve um veredito. A API responde na hora e o julgamento acontece em segundo plano, numa fila **Celery + Redis**.
+
+## Destaques
+
+* **Sandbox no kernel Linux:** cada execução roda em namespaces próprios (PID, mount, rede, IPC, UTS, user), como usuário sem privilégios e com sistema de arquivos mínimo e somente leitura.
+* **Limites por cgroup:** memória (64 MB por padrão, configurável por problema) e no máximo 10 processos, o que barra fork bombs. Funciona com cgroup v1 e v2.
+* **Filtro seccomp:** syscalls perigosas (`ptrace`, `mount`, `unshare`, `kexec_load`, carga de módulos, `bpf`...) matam o processo, e as de rede (`socket`, `connect`...) falham com `EPERM`.
+* **Fila assíncrona:** `POST /submissions` só grava e enfileira (202). Cada worker julga uma submissão por vez, para a medição de tempo não sofrer com disputa de CPU.
+* **Juiz completo:** compila uma vez, roda todos os casos, para no primeiro erro e guarda o veredito e o tempo de cada caso.
+
+## Arquitetura
+
+```mermaid
+graph LR
+    Client[Cliente] -->|POST /submissions| API[FastAPI]
+    API -->|grava PENDING| DB[(PostgreSQL)]
+    API -->|enfileira| Redis[(Redis)]
+    Redis --> Worker[Celery Worker]
+    Worker -->|compila e executa| Jail[nsjail sandbox]
+    Worker -->|veredito + tempos| DB
+    Client -->|GET /submissions/id| API
+```
+
+## Vereditos
+
+| Código | Significado |
+|--------|-------------|
+| `PENDING` | Na fila, ainda não julgada |
+| `AC` | Accepted: saída correta em todos os casos |
+| `WA` | Wrong Answer: saída diferente da esperada |
+| `CE` | Compilation Error: o erro do compilador volta em `compiler_message` |
+| `RE` | Runtime Error: código de saída diferente de zero ou syscall bloqueada pelo seccomp |
+| `TLE` | Time Limit Exceeded: passou do limite de tempo do problema |
+| `MLE` | Memory Limit Exceeded: morto pelo limite de memória do cgroup |
+| `IE` | Internal Error: falha do próprio worker |
+
+O comparador ignora espaços no fim das linhas e linhas vazias no fim da saída, mas mantém as linhas em branco do meio.
+
+## Estrutura
+
+```
+api/            FastAPI: rotas, modelos SQLModel, schemas e configuração
+worker/         Celery: task de julgamento, runner, juiz, comparador e linguagens
+worker/sandbox/ Dockerfile do worker (nsjail compilado do código-fonte) e nsjail.cfg
+alembic/        Migrações do banco
+tests/          Testes com pytest (runner, juiz, task, API e configuração do sandbox)
+```
 
 ## Como executar
 
@@ -54,7 +100,15 @@ pytest
 
 ---
 
-## 1. Visão Geral do Sistema e Fluxo de Julgamento
+## Especificação original
+
+O restante deste documento é a especificação usada para planejar o projeto (requisitos, backlog, decisões de arquitetura e vetores de ataque). Ele mostra o plano inicial; o código acima é a referência do que foi implementado.
+
+**Especificação e Manual de Engenharia: Motor de Execução Segura (Online Judge API)**
+
+Este documento atua como o **Software Requirements Specification (SRS)** e o **Manual de Engenharia** para a criação de um motor de execução assíncrona de códigos em sandbox (Estilo Online Judge). Ele detalha a arquitetura, a stack tecnológica, metodologias ágeis de gestão e o plano de ação passo a passo para o desenvolvimento.
+
+### 1. Visão Geral do Sistema e Fluxo de Julgamento
 
 O sistema é um microserviço back-end robusto projetado para compilar e rodar códigos-fontes submetidos por usuários de forma assíncrona, segura e isolada. 
 
@@ -78,7 +132,7 @@ graph TD
 
 ---
 
-## 2. Stack Tecnológica e Detalhamento Técnico
+### 2. Stack Tecnológica e Detalhamento Técnico
 
 Para construir um sistema de alta performance, seguro e aderente às práticas da indústria de Engenharia de Software, utilizaremos a seguinte stack tecnológica:
 
@@ -91,7 +145,7 @@ Para construir um sistema de alta performance, seguro e aderente às práticas d
 | **Isolamento de SO** | **nsjail (Google)** | Ferramenta leve que cria um sandbox Linux isolado usando Namespaces (PID, Mount, Net, IPC, UTS), Cgroups (limite de CPU/RAM) e filtros Seccomp. |
 | **Containerização** | **Docker & Docker Compose** | Orquestração do ambiente de desenvolvimento. Cada worker roda em um container Docker, isolando a rede e arquivos host. |
 
-### 2.1. Arquitetura do Banco de Dados (PostgreSQL)
+#### 2.1. Arquitetura do Banco de Dados (PostgreSQL)
 
 O esquema relacional é projetado para rastrear problemas, casos de teste e as submissões de usuários.
 
@@ -137,11 +191,11 @@ erDiagram
     PROBLEM ||--o{ SUBMISSION : "recebe"
 ```
 
-### 2.2. Funcionamento do Sandbox com `nsjail`
+#### 2.2. Funcionamento do Sandbox com `nsjail`
 
 O uso exclusivo de containers Docker para rodar código arbitrário não é totalmente seguro para plataformas de estilo Online Judge, pois containers Docker normais compartilham o mesmo Kernel do host e possuem privilégios amplos por padrão. A integração do `nsjail` dentro do container Worker mitiga ataques de escape.
 
-#### Exemplo de Comando `nsjail` para Sandbox C++:
+##### Exemplo de Comando `nsjail` para Sandbox C++:
 ```bash
 nsjail \
   --chroot /var/box/chroot/ \
@@ -164,11 +218,11 @@ nsjail \
 
 ---
 
-## 3. Metodologia de Desenvolvimento e Engenharia de Requisitos (Kanban & Jira)
+### 3. Metodologia de Desenvolvimento e Engenharia de Requisitos (Kanban & Jira)
 
 Para organizar o desenvolvimento deste projeto de forma profissional, utilizaremos metodologias ágeis inspiradas no framework **Scrum** combinadas com a eficiência visual do **Kanban**.
 
-### 3.1. Quadro Kanban no Jira / Trello
+#### 3.1. Quadro Kanban no Jira / Trello
 O fluxo de trabalho de cada tarefa seguirá rigorosamente o quadro visual de 6 colunas abaixo:
 
 1. **Backlog (Backlog Geral)**: Lista de ideias de novas funcionalidades e melhorias de longo prazo.
@@ -178,7 +232,7 @@ O fluxo de trabalho de cada tarefa seguirá rigorosamente o quadro visual de 6 c
 5. **Testing/QA (Validação)**: Validação manual ou automatizada localmente para testar casos de borda e comportamentos anômalos.
 6. **Done (Concluído)**: Pull Request mesclado na branch `main` com sucesso e verificado funcional.
 
-### 3.2. Ciclos de Desenvolvimento Solo (Mini-Sprints)
+#### 3.2. Ciclos de Desenvolvimento Solo (Mini-Sprints)
 Trabalhar sozinho se beneficia imensamente de rituais condensados:
 * **Duração da Sprint**: 1 Semana (7 dias).
 * **Planejamento de Sprint (Segunda-feira)**:
@@ -196,13 +250,13 @@ Trabalhar sozinho se beneficia imensamente de rituais condensados:
 
 ---
 
-## 4. Backlog Detalhado do Jira (Epics & User Stories)
+### 4. Backlog Detalhado do Jira (Epics & User Stories)
 
 Abaixo estão definidos os épicos do projeto com as respectivas histórias de usuário e critérios de aceitação no formato de especificação formal **Gherkin (Dado que... Quando... Então...)**.
 
-### 🔴 Epic 1: O Núcleo do Julgamento (Core Execution Engine)
+#### 🔴 Epic 1: O Núcleo do Julgamento (Core Execution Engine)
 
-#### **Task 1.1: Mecanismo de Compilação Dinâmica (3 SP)**
+##### **Task 1.1: Mecanismo de Compilação Dinâmica (3 SP)**
 * **Descrição**: Criar um módulo Python responsável por pegar o código-fonte enviado pelo usuário (C++), salvá-lo temporariamente em disco e compilá-lo usando o compilador do sistema (`g++`).
 * **Critérios de Aceitação (Gherkin)**:
   ```gherkin
@@ -220,7 +274,7 @@ Abaixo estão definidos os épicos do projeto com as respectivas histórias de u
     E marcar o status como "Compilation Error (CE)"
   ```
 
-#### **Task 1.2: Captura de Execução e Tempo Limite (5 SP)**
+##### **Task 1.2: Captura de Execução e Tempo Limite (5 SP)**
 * **Descrição**: Escrever o runner em Python que executa o código compilado e monitora o tempo de processamento com base no limite configurado (ex: 1000ms), capturando a saída (`stdout`).
 * **Critérios de Aceitação (Gherkin)**:
   ```gherkin
@@ -237,7 +291,7 @@ Abaixo estão definidos os épicos do projeto com as respectivas histórias de u
     E definir o veredicto como "Time Limit Exceeded (TLE)"
   ```
 
-#### **Task 1.3: Comparador Inteligente de Resultados (2 SP)**
+##### **Task 1.3: Comparador Inteligente de Resultados (2 SP)**
 * **Descrição**: Criar a lógica do Judger para comparar a saída gerada pelo programa do usuário com a saída esperada, ignorando espaços em branco e quebras de linha adicionais no final do arquivo (Trimming).
 * **Critérios de Aceitação (Gherkin)**:
   ```gherkin
@@ -256,16 +310,16 @@ Abaixo estão definidos os épicos do projeto com as respectivas histórias de u
 
 ---
 
-### 🟡 Epic 2: Isolamento e Segurança (Sandbox Hardening)
+#### 🟡 Epic 2: Isolamento e Segurança (Sandbox Hardening)
 
-#### **Task 2.1: Dockerização do Worker (3 SP)**
+##### **Task 2.1: Dockerização do Worker (3 SP)**
 * **Descrição**: Containerizar o Worker e preparar a imagem Docker base que contém o compilador C++ (`g++`), runtime Python3 e utilitários de sistema necessários.
 * **Critérios de Aceitação**:
   * O Dockerfile deve usar uma imagem base limpa (ex: `debian:bookworm-slim`).
   * Não deve rodar o container como root. Criar usuário local `sandbox_user`.
   * Reduzir ao máximo o tamanho da imagem final.
 
-#### **Task 2.2: Integração com o `nsjail` (5 SP)**
+##### **Task 2.2: Integração com o `nsjail` (5 SP)**
 * **Descrição**: Instalar e configurar o `nsjail` dentro do container docker do Worker para envolver o processo do código do usuário.
 * **Critérios de Aceitação (Gherkin)**:
   ```gherkin
@@ -284,16 +338,16 @@ Abaixo estão definidos os épicos do projeto com as respectivas histórias de u
 
 ---
 
-### 🔵 Epic 3: Processamento Assíncrono (Fila de Tarefas)
+#### 🔵 Epic 3: Processamento Assíncrono (Fila de Tarefas)
 
-#### **Task 3.1: Instalação e Orquestração do Celery com Redis (3 SP)**
+##### **Task 3.1: Instalação e Orquestração do Celery com Redis (3 SP)**
 * **Descrição**: Estabelecer a infraestrutura de fila de mensagens usando Docker Compose com Redis como broker e Celery como runner das tarefas do Worker.
 * **Critérios de Aceitação**:
   * O arquivo `docker-compose.yml` deve iniciar o Redis e o Worker Celery.
   * O Celery deve conseguir se registrar no Redis sob a chave correta.
   * A configuração do Celery deve limitar a concorrência (`worker_concurrency=1` por núcleo físico de CPU atribuído) para evitar que execuções concorrentes afetem os tempos de execução umas das outras.
 
-#### **Task 3.2: Definição da Tarefa de Julgamento Assíncrono (5 SP)**
+##### **Task 3.2: Definição da Tarefa de Julgamento Assíncrono (5 SP)**
 * **Descrição**: Escrever a assinatura e corpo da tarefa assíncrona `@app.task` no Python que recebe o ID da submissão, faz o download do código, executa na sandbox e salva o veredicto final.
 * **Critérios de Aceitação**:
   * A chamada ao endpoint de envio não deve bloquear esperando a execução do código do usuário.
@@ -301,15 +355,15 @@ Abaixo estão definidos os épicos do projeto com as respectivas histórias de u
 
 ---
 
-### 🟢 Epic 4: API Gateway & Persistência (Web API)
+#### 🟢 Epic 4: API Gateway & Persistência (Web API)
 
-#### **Task 4.1: Modelagem e Criação do Banco de Dados (3 SP)**
+##### **Task 4.1: Modelagem e Criação do Banco de Dados (3 SP)**
 * **Descrição**: Criar a modelagem via ORM SQLModel/SQLAlchemy e configurar o Alembic para versionamento de migrações do PostgreSQL.
 * **Critérios de Aceitação**:
   * As tabelas `User`, `Problem`, `TestCase` e `Submission` devem ser criadas com relacionamentos e chaves primárias/estrangeiras apropriadas.
   * Deve existir índice na tabela de submissões por `user_id` e `problem_id` para otimização de consultas futuras.
 
-#### **Task 4.2: Endpoints de CRUD e Envio de Códigos (5 SP)**
+##### **Task 4.2: Endpoints de CRUD e Envio de Códigos (5 SP)**
 * **Descrição**: Implementar rotas FastAPI: `POST /problems` (para gerentes criarem problemas), `POST /submissions` (para submissão de código) e `GET /submissions/{id}` (para consulta de resultados).
 * **Critérios de Aceitação**:
   * Rota `/submissions` deve validar se a linguagem enviada é suportada.
@@ -318,9 +372,9 @@ Abaixo estão definidos os épicos do projeto com as respectivas histórias de u
 
 ---
 
-## 5. Estratégia de Versionamento, CI/CD e Qualidade de Código
+### 5. Estratégia de Versionamento, CI/CD e Qualidade de Código
 
-### 5.1. Fluxo Git (Trunk-Based Development com Feature Flags / Pull Requests)
+#### 5.1. Fluxo Git (Trunk-Based Development com Feature Flags / Pull Requests)
 
 Adotaremos um fluxo profissional onde a ramificação do código permanece limpa e auditável:
 
@@ -339,7 +393,7 @@ main ─────────────────────────
    * Descreva de forma detalhada o comportamento técnico alterado.
    * Não mesclar sem que a pipeline de CI de testes automatizados passe com sucesso.
 
-### 5.2. Verificação Automática (Pre-commit Hooks)
+#### 5.2. Verificação Automática (Pre-commit Hooks)
 Configure o utilitário `pre-commit` no projeto para rodar antes de qualquer commit na máquina local para garantir a qualidade de código:
 
 ```yaml
@@ -361,7 +415,7 @@ repos:
         args: [--max-line-length=100]
 ```
 
-### 5.3. Integração Contínua (CI) com GitHub Actions
+#### 5.3. Integração Contínua (CI) com GitHub Actions
 Toda vez que um Pull Request for aberto ou atualizado, a seguinte pipeline do GitHub Actions deve ser acionada automaticamente para rodar a suite de testes e formatadores:
 
 ```yaml
@@ -404,11 +458,11 @@ jobs:
 
 ---
 
-## 6. Como Proceder: Guia de Implementação Passo a Passo
+### 6. Como Proceder: Guia de Implementação Passo a Passo
 
 Siga esta sequência estruturada para construir o motor do zero sem se perder na complexidade:
 
-### 6.1. Estrutura de Pastas do Projeto Recomendada
+#### 6.1. Estrutura de Pastas do Projeto Recomendada
 
 ```
 projeto-execution-engine/
@@ -445,11 +499,11 @@ projeto-execution-engine/
 
 ---
 
-### 6.2. Detalhes Práticos de Código e Scripts de Execução
+#### 6.2. Detalhes Práticos de Código e Scripts de Execução
 
 A seguir, são providos os esboços iniciais essenciais para o início de cada fase.
 
-#### **Fase 1: O Script do Runner (`worker/runner.py`)**
+##### **Fase 1: O Script do Runner (`worker/runner.py`)**
 Escreva uma lógica pura em Python usando `subprocess` para verificar a compilação localmente antes de encapsular no Docker:
 
 ```python
@@ -490,7 +544,7 @@ class CompilationError(Exception):
     pass
 ```
 
-#### **Fase 2: A Imagem de Sandbox do Docker (`worker/sandbox/Dockerfile.worker`)**
+##### **Fase 2: A Imagem de Sandbox do Docker (`worker/sandbox/Dockerfile.worker`)**
 Construa uma imagem baseada em Ubuntu que configure o `nsjail` compilado diretamente da fonte ou instalando dependências empacotadas.
 
 ```dockerfile
@@ -537,7 +591,7 @@ COPY . /app/
 CMD ["celery", "-A", "worker.celery_app", "worker", "--loglevel=info"]
 ```
 
-#### **Fase 3: O Docker Compose Centralizador (`docker-compose.yml`)**
+##### **Fase 3: O Docker Compose Centralizador (`docker-compose.yml`)**
 O ambiente de desenvolvimento local completo pode ser levantado usando o seguinte esqueleto:
 
 ```yaml
@@ -598,7 +652,7 @@ volumes:
 
 ---
 
-## 7. Vetores de Ataque e Medidas de Mitigação (Segurança da Informação)
+### 7. Vetores de Ataque e Medidas de Mitigação (Segurança da Informação)
 
 Submeter códigos em um servidor expõe a infraestrutura a perigos reais de invasão. Abaixo estão listados os vetores comuns de ataque e como o sistema se defende deles:
 
